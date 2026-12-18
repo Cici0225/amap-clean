@@ -19,7 +19,7 @@ jobs:
         run: |
           set -euo pipefail
           for i in 1 2 3 4 5 6 7 8; do
-            curl -L --fail --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 30 --max-time 120 -o src.tar.gz "https://aka.doubaocdn.com/s/V1SgsKRb8o" && break
+            curl -L --fail --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 30 --max-time 120 -o src.tar.gz "https://aka.doubaocdn.com/s/UBLVZXLhPo" && break
             echo "src download attempt $i failed"
             sleep 5
           done
@@ -87,10 +87,10 @@ jobs:
           exec > >(tee -a build.log) 2>&1
           set -e
           python3 tools/patch_amap.py --workdir work --dylib Myiosbp.dylib
-          python3 tools/pack_final.py --orig-ipa orig.ipa --workdir work --out AMap_17.06.1_Clean_v4_unsigned.ipa
-          shasum -a 256 AMap_17.06.1_Clean_v4_unsigned.ipa | tee sha256.txt
-          unzip -t AMap_17.06.1_Clean_v4_unsigned.ipa | tail -2
-          ls -lh AMap_17.06.1_Clean_v4_unsigned.ipa
+          python3 tools/pack_final.py --orig-ipa orig.ipa --workdir work --out AMap_17.06.1_Clean_v5_unsigned.ipa
+          shasum -a 256 AMap_17.06.1_Clean_v5_unsigned.ipa | tee sha256.txt
+          unzip -t AMap_17.06.1_Clean_v5_unsigned.ipa | tail -2
+          ls -lh AMap_17.06.1_Clean_v5_unsigned.ipa
 
       - name: Publish release artifacts
         if: always()
@@ -98,11 +98,9 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -uo pipefail
-          gh release view amap-clean-latest >/dev/null 2>&1 || gh release create amap-clean-latest --title "AMap 17.06.1 Clean" --notes "AMap 17.06.1 clean v4: AJX3 DOM cleanup on Mine page; full original resources kept"
+          gh release view amap-clean-latest >/dev/null 2>&1 || gh release create amap-clean-latest --title "AMap 17.06.1 Clean" --notes "AMap 17.06.1 clean v5: AJX3 render-tree Mine page cut; all original resources kept"
           if [ -f tweak/AmapClean.m ]; then cp tweak/AmapClean.m ./AmapClean.m; fi
-          gh release delete-asset amap-clean-latest AMap_17.06.1_Clean_v3_unsigned.ipa -y >/dev/null 2>&1 || true
-          gh release delete-asset amap-clean-latest AMap_17.06.1_Clean_v2_unsigned.ipa -y >/dev/null 2>&1 || true
-          gh release delete-asset amap-clean-latest AMap_17.06.1_Clean_unsigned.ipa -y >/dev/null 2>&1 || true
-          for f in build.log patch.log sha256.txt Myiosbp.dylib AmapClean.m AMap_17.06.1_Clean_v4_unsigned.ipa; do
+          for old in AMap_17.06.1_Clean_v4_unsigned.ipa AMap_17.06.1_Clean_v3_unsigned.ipa AMap_17.06.1_Clean_v2_unsigned.ipa AMap_17.06.1_Clean_unsigned.ipa; do gh release delete-asset amap-clean-latest "$old" -y >/dev/null 2>&1 || true; done
+          for f in build.log patch.log sha256.txt Myiosbp.dylib AmapClean.m AMap_17.06.1_Clean_v5_unsigned.ipa; do
             if [ -f "$f" ]; then gh release upload amap-clean-latest "$f" --clobber; fi
           done
