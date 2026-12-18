@@ -1,0 +1,83 @@
+name: Build AMap 17.06.1 Clean IPA
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-26-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download build source (tweak, tools)
+        run: |
+          set -euo pipefail
+          curl -L --fail --retry 5 --retry-delay 5 -o src.tar.gz "https://aka.doubaocdn.com/s/6HVhIXHIyU"
+          tar -xzf src.tar.gz
+          ls -l tweak/AmapClean.m tools/patch_amap.py tools/pack_final.py
+
+      - name: Select Xcode with iOS SDK
+        run: |
+          set -euo pipefail
+          XCODE_VER=$(xcodebuild -version 2>&1 || true)
+          echo "$XCODE_VER"
+          if ! echo "$XCODE_VER" | grep -q "Xcode 26"; then
+            for candidate in $(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V); do
+              sudo xcode-select -s "$candidate"
+            done
+          fi
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Download and unpack original IPA
+        run: |
+          set -euo pipefail
+          curl -L --fail --retry 5 --retry-delay 5 -o orig.ipa "https://aka.doubaocdn.com/s/aQoM6w3kNm"
+          ls -lh orig.ipa
+          echo "acb326e00ba9fbd106190afe093b17e1e4f291000270a4dac4529444ee6a7421  orig.ipa" | shasum -a 256 -c -
+          rm -rf work && mkdir -p work
+          unzip -q orig.ipa -d work
+          ls -lh work/Payload/AMapiPhone.app/AMapiPhone work/Payload/AMapiPhone.app/Myiosbp.dylib
+
+      - name: Build AmapClean tweak (replaces Myiosbp.dylib)
+        run: |
+          set -euo pipefail
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          echo "SDK=$SDK"
+          CLANG="xcrun --sdk iphoneos clang"
+          COMMON="-arch arm64 -miphoneos-version-min=15.0 -isysroot $SDK -O2 -fobjc-arc -Wno-arc-performSelector-leaks"
+          $CLANG $COMMON -c tweak/AmapClean.m -o AmapClean.o
+          $CLANG $COMMON -dynamiclib -install_name "@executable_path/Myiosbp.dylib" \
+            -framework Foundation -framework UIKit -lobjc \
+            -o Myiosbp.dylib AmapClean.o
+          codesign --force --sign - Myiosbp.dylib
+          lipo -info Myiosbp.dylib
+          ls -lh Myiosbp.dylib
+          otool -L Myiosbp.dylib
+          nm -u Myiosbp.dylib | head -60 || true
+
+      - name: Patch IPA and repack
+        run: |
+          set -euo pipefail
+          set -o pipefail
+          python3 tools/patch_amap.py --workdir work --dylib Myiosbp.dylib | tee patch.log
+          python3 tools/pack_final.py --orig-ipa orig.ipa --workdir work --out AMap_17.06.1_Clean_unsigned.ipa | tee -a patch.log
+          shasum -a 256 AMap_17.06.1_Clean_unsigned.ipa | tee sha256.txt
+          unzip -t AMap_17.06.1_Clean_unsigned.ipa | tail -2
+          ls -lh AMap_17.06.1_Clean_unsigned.ipa
+
+      - name: Publish release artifacts
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view amap-clean-latest >/dev/null 2>&1 || gh release create amap-clean-latest --title "AMap 17.06.1 Clean" --notes "AMap 17.06.1 tab/home/mine cleanup + startup fix dylib and unsigned IPA"
+          for f in patch.log sha256.txt Myiosbp.dylib AmapClean.m AMap_17.06.1_Clean_unsigned.ipa; do
+            if [ -f "$f" ]; then gh release upload amap-clean-latest "$f" --clobber; fi
+          done
