@@ -73,7 +73,7 @@ jobs:
           COMMON="-arch arm64 -miphoneos-version-min=15.0 -isysroot $SDK -O2 -fobjc-arc -Wno-arc-performSelector-leaks"
           $CLANG $COMMON -c tweak/AmapClean.m -o AmapClean.o
           $CLANG $COMMON -dynamiclib -install_name "@executable_path/Myiosbp.dylib" \
-            -framework Foundation -framework UIKit -lobjc \
+            -framework Foundation -framework UIKit -framework CoreGraphics -lobjc \
             -o Myiosbp.dylib AmapClean.o
           codesign --force --sign - Myiosbp.dylib
           lipo -info Myiosbp.dylib
