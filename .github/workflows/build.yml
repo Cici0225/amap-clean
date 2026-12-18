@@ -45,22 +45,18 @@ jobs:
           xcrun --sdk iphoneos --show-sdk-version || true
           xcrun --sdk iphoneos --show-sdk-path || true
 
-      - name: Download and unpack original IPA
+      - name: Download and unpack v4 base IPA (same full resource set)
         run: |
           set -uo pipefail
           exec > >(tee -a build.log) 2>&1
           set -e
-          rm -f orig.ipa
-          for i in 1 2 3 4 5 6 7 8 9 10; do
-            curl -L --fail --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 30 --speed-time 60 --speed-limit 1000 --max-time 600 -o orig.ipa "https://aka.doubaocdn.com/s/aQoM6w3kNm" && break
-            echo "ipa download attempt $i failed"
-            sleep 5
-          done
-          ls -lh orig.ipa
-          echo "acb326e00ba9fbd106190afe093b17e1e4f291000270a4dac4529444ee6a7421  orig.ipa" | shasum -a 256 -c -
+          rm -f base.ipa
+          curl -L --fail --retry 5 --retry-all-errors --retry-delay 3 --connect-timeout 30 --max-time 600 -o base.ipa "https://github.com/Cici0225/amap-clean/releases/download/amap-clean-latest/AMap_17.06.1_Clean_v4_unsigned.ipa"
+          ls -lh base.ipa
+          echo "da3a6ffe0b784f9a8e2d9e5813b2da35d6099fe280fda1a670f7bcb1eb6c4d9b  base.ipa" | shasum -a 256 -c -
           rm -rf work && mkdir -p work
-          unzip -q orig.ipa -d work
-          ls -lh work/Payload/AMapiPhone.app/AMapiPhone work/Payload/AMapiPhone.app/Myiosbp.dylib
+          unzip -q base.ipa -d work
+          ls -lh work/Payload/AMapiPhone.app/AMapiPhone
 
       - name: Build AmapClean tweak (replaces Myiosbp.dylib)
         run: |
@@ -86,8 +82,10 @@ jobs:
           set -uo pipefail
           exec > >(tee -a build.log) 2>&1
           set -e
-          python3 tools/patch_amap.py --workdir work --dylib Myiosbp.dylib
-          python3 tools/pack_final.py --orig-ipa orig.ipa --workdir work --out AMap_17.06.1_Clean_v5_unsigned.ipa
+          cp Myiosbp.dylib work/Payload/AMapiPhone.app/Myiosbp.dylib
+          chmod 755 work/Payload/AMapiPhone.app/Myiosbp.dylib
+          shasum -a 256 work/Payload/AMapiPhone.app/Myiosbp.dylib
+          python3 tools/pack_final.py --orig-ipa base.ipa --workdir work --out AMap_17.06.1_Clean_v5_unsigned.ipa
           shasum -a 256 AMap_17.06.1_Clean_v5_unsigned.ipa | tee sha256.txt
           unzip -t AMap_17.06.1_Clean_v5_unsigned.ipa | tail -2
           ls -lh AMap_17.06.1_Clean_v5_unsigned.ipa
