@@ -1,4 +1,4 @@
-name: Build AMap 17.06.1 Clean IPA
+name: Build AMap 16.25.2 Extra IPA
 
 on:
   push:
@@ -15,16 +15,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Download build source (tweak, tools)
+      - name: Download build source (AmapExtra tweak + inject script)
         run: |
-          set -euo pipefail
+          set -uo pipefail
+          exec > >(tee -a build.log) 2>&1
+          set -e
           for i in 1 2 3 4 5 6 7 8; do
-            curl -L --fail --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 30 --max-time 120 -o src.tar.gz "https://aka.doubaocdn.com/s/4OMDnQFF8D" && break
-            echo "src download attempt $i failed"
-            sleep 5
+            if curl -L --fail --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 30 --max-time 120 -o src.tar.gz "https://aka.doubaocdn.com/s/CyMZitbiOY"; then break; fi
+            echo "src download attempt $i failed"; sleep 5
           done
           tar -xzf src.tar.gz
-          ls -l tweak/AmapClean.m tools/patch_amap.py tools/pack_final.py
+          ls -l tweak/AmapExtra.m tools/inject_extra.py
 
       - name: Select Xcode with iOS SDK
         run: |
@@ -45,20 +46,23 @@ jobs:
           xcrun --sdk iphoneos --show-sdk-version || true
           xcrun --sdk iphoneos --show-sdk-path || true
 
-      - name: Download and unpack v9 base IPA (same full resource set)
+      - name: Download and unpack base IPA (16.25.2 + 图层插件 + RMDGD 1.4.1)
         run: |
           set -uo pipefail
           exec > >(tee -a build.log) 2>&1
           set -e
           rm -f base.ipa
-          curl -L --fail --retry 5 --retry-all-errors --retry-delay 3 --connect-timeout 30 --max-time 600 -o base.ipa "https://github.com/Cici0225/amap-clean/releases/download/amap-clean-latest/AMap_17.06.1_Clean_v9_unsigned.ipa"
+          for i in 1 2 3 4 5 6 7 8; do
+            if curl -L --fail --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 30 --max-time 600 -o base.ipa "https://aka.doubaocdn.com/s/xebWtb9UlN"; then break; fi
+            echo "base download attempt $i failed"; sleep 5
+          done
           ls -lh base.ipa
-          echo "0daa6866b1f56b9a5602c441d2dc98c8fa5b7e347dbe3e7f2efcb27d1779ced3  base.ipa" | shasum -a 256 -c -
+          echo "d4d8beb1602d2eb86dd3772529c8117b43f7146cdcaf357a56372da65773be6f  base.ipa" | shasum -a 256 -c -
           rm -rf work && mkdir -p work
           unzip -q base.ipa -d work
-          ls -lh work/Payload/AMapiPhone.app/AMapiPhone
+          ls -lh work/Payload/AMapiPhone.app/AMapiPhone work/Payload/AMapiPhone.app/RMDGD.dylib
 
-      - name: Build AmapClean tweak (replaces Myiosbp.dylib)
+      - name: Build AmapExtra tweak
         run: |
           set -uo pipefail
           exec > >(tee -a build.log) 2>&1
@@ -67,28 +71,25 @@ jobs:
           echo "SDK=$SDK"
           CLANG="xcrun --sdk iphoneos clang"
           COMMON="-arch arm64 -miphoneos-version-min=15.0 -isysroot $SDK -O2 -fobjc-arc -Wno-arc-performSelector-leaks"
-          $CLANG $COMMON -c tweak/AmapClean.m -o AmapClean.o
-          $CLANG $COMMON -dynamiclib -install_name "@executable_path/Myiosbp.dylib" \
+          $CLANG $COMMON -c tweak/AmapExtra.m -o AmapExtra.o
+          $CLANG $COMMON -dynamiclib -install_name "@executable_path/AmapExtra.dylib" \
             -framework Foundation -framework UIKit -framework CoreGraphics -lobjc \
-            -o Myiosbp.dylib AmapClean.o
-          codesign --force --sign - Myiosbp.dylib
-          lipo -info Myiosbp.dylib
-          ls -lh Myiosbp.dylib
-          otool -L Myiosbp.dylib
-          nm -u Myiosbp.dylib | head -60 || true
+            -o AmapExtra.dylib AmapExtra.o
+          codesign --force --sign - AmapExtra.dylib
+          lipo -info AmapExtra.dylib
+          ls -lh AmapExtra.dylib
+          otool -L AmapExtra.dylib
+          nm -u AmapExtra.dylib | head -60 || true
 
-      - name: Patch IPA and repack
+      - name: Inject AmapExtra and repack IPA
         run: |
           set -uo pipefail
           exec > >(tee -a build.log) 2>&1
           set -e
-          cp Myiosbp.dylib work/Payload/AMapiPhone.app/Myiosbp.dylib
-          chmod 755 work/Payload/AMapiPhone.app/Myiosbp.dylib
-          shasum -a 256 work/Payload/AMapiPhone.app/Myiosbp.dylib
-          python3 tools/pack_final.py --orig-ipa base.ipa --workdir work --out AMap_17.06.1_Clean_v3fix1_unsigned.ipa
-          shasum -a 256 AMap_17.06.1_Clean_v3fix1_unsigned.ipa | tee sha256.txt
-          unzip -t AMap_17.06.1_Clean_v3fix1_unsigned.ipa | tail -2
-          ls -lh AMap_17.06.1_Clean_v3fix1_unsigned.ipa
+          python3 tools/inject_extra.py --orig-ipa base.ipa --workdir work --dylib AmapExtra.dylib --out "AMap_16.25.2_TuCeng_RMDGD1.4.1_Extra_unsigned.ipa"
+          shasum -a 256 work/Payload/AMapiPhone.app/AmapExtra.dylib work/Payload/AMapiPhone.app/AMapiPhone "AMap_16.25.2_TuCeng_RMDGD1.4.1_Extra_unsigned.ipa" | tee sha256.txt
+          unzip -t "AMap_16.25.2_TuCeng_RMDGD1.4.1_Extra_unsigned.ipa" | tail -2
+          ls -lh "AMap_16.25.2_TuCeng_RMDGD1.4.1_Extra_unsigned.ipa"
 
       - name: Publish release artifacts
         if: always()
@@ -96,8 +97,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -uo pipefail
-          gh release view amap-clean-latest >/dev/null 2>&1 || gh release create amap-clean-latest --title "AMap 17.06.1 Clean" --notes "AMap 17.06.1 Clean v3fix1: restore right-bottom route+gps widget group"
-          if [ -f tweak/AmapClean.m ]; then cp tweak/AmapClean.m ./AmapClean.m; fi
-          for f in build.log patch.log sha256.txt Myiosbp.dylib AmapClean.m AMap_17.06.1_Clean_v3fix1_unsigned.ipa; do
-            if [ -f "$f" ]; then gh release upload amap-clean-latest "$f" --clobber; fi
+          gh release view amap-16.25.2-rmdgd-extra >/dev/null 2>&1 || gh release create amap-16.25.2-rmdgd-extra --title "AMap 16.25.2 图层插件 + 人民的高德 1.4.1 + Extra" --notes "AmapExtra: block update prompt + remove home recommendation feed"
+          for f in build.log sha256.txt AmapExtra.dylib tweak/AmapExtra.m tools/inject_extra.py AMap_16.25.2_TuCeng_RMDGD1.4.1_Extra_unsigned.ipa; do
+            if [ -f "$f" ]; then gh release upload amap-16.25.2-rmdgd-extra "$f" --clobber; fi
           done
